@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(git rev-parse --show-toplevel)"
-infra_dir="${repo_root}/infra"
-work_dir="${1:-$(mktemp -d)}"
+infra_dir="$(cd "${1:?usage: tf-graph.sh <terraform-dir> [work-dir]}" && pwd)"
+work_dir="${2:-$(mktemp -d)}"
 copy_dir="${work_dir}/tf"
 
 rm -rf "${copy_dir}"
