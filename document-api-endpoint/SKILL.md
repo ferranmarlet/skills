@@ -1,77 +1,58 @@
 ---
 name: document-api-endpoint
-description: Generates OpenAPI 3.0 YAML documentation for an API endpoint defined in a *.route.ts file. Inspects the route, its middlewares, schema, controller, handler, and tests to produce a complete swagger doc.
-argument-hint: [path/to/endpoint.route.ts]
+description: Generates OpenAPI 3.0 YAML documentation for one or more HTTP API endpoints in any language or framework. Traces the route, its middleware, validation, auth, handler code, error handling and tests. Use when the user asks to document an endpoint, or to write or update its OpenAPI or Swagger docs.
+argument-hint: "[route file, handler, or \"METHOD /path\"]"
 ---
 
-## Instructions
+# Document an API endpoint
 
-Your task is to generate an OpenAPI 3.0 YAML documentation file for an API endpoint in this project.
+Produce OpenAPI documentation that matches what the endpoint actually does. Every documented field, status code and auth requirement must come from the code or its tests.
 
-Follow these steps in order:
+## Step 1 — Identify the endpoint
 
----
+The argument can be a file path, a handler or function name, or a method and path such as `POST /v1/orders`. If there is an argument, find the matching route definition.
 
-### Step 1 — Identify the route file
+Otherwise, look for route definitions the user has been working on:
 
-If the user provided a file path as an argument, use that file. Otherwise:
+1. Check uncommitted changes with `git status --short` and `git diff --name-only HEAD`.
+2. Find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD`, falling back to `main` or `master`. Then check the current branch's changes with `git log <default-branch>..HEAD --name-only --pretty=format:""`.
+3. Among those files, look for routes using the framework's conventions, not a fixed file name.
 
-1. Check uncommitted changes: run `git diff --name-only HEAD` and `git status --short`. Look for any file whose name ends in `.route.ts` among the added or modified files.
-2. If nothing found, check recent commits on the current branch that have not been merged to `main`: run `git log main..HEAD --name-only --pretty=format:""`. Look for a `.route.ts` file.
+If you find no endpoint, stop and say so. If you find several, repeat Steps 2–5 for each one.
 
-Read the identified `.route.ts` file to understand:
-- The HTTP method and URL path (e.g., `router.post('/v3/subscriptions/check', ...)`)
-- All middlewares applied (in order)
-- The controller class being used
+## Step 2 — Trace the route
 
----
+Read the route definition and record:
 
-### Step 2 — Check for `validatePayload` middleware
+- **Method and full path:** include prefixes from mounted routers, controller-level decorators, API versioning and the server's base path. Path-level code alone often shows only part of the URL.
+- **Middleware chain:** list what runs in order, including anything applied globally, at router level or by decorators, not only what is on the route itself.
+- **Handler:** find the code that handles the request and the services it calls.
 
-If the route uses `validatePayload(someSchema)`:
-- Find and read the imported `*.schema.ts` file.
-- Extract all fields defined in the Joi schema, noting which are `.required()` and which are `.optional()`.
-- Note their types (string, number, boolean, etc.) and any format hints (e.g., `Joi.string().email()` → `format: email`).
-- Note whether the schema validates `body`, `params`, or `query`.
+Note any middleware that changes the contract, such as rate limiting, permission checks, idempotency, pagination, file uploads or response wrapping.
 
----
+## Step 3 — Document the request
 
-### Step 3 — Check for authentication middleware
+Find how input is validated, whichever form it takes: a schema library, typed request models, annotations or manual checks in the handler. If there is no validation, infer the input from how the handler reads it, and list it as an assumption in the report.
 
-If the route uses any middleware whose name suggests auth (e.g., `authRequired`, `authRequiredMiddleware`, `jwtAuth`, `requireAuth`, or similar):
-- The endpoint requires a JWT Bearer token in the `Authorization` header.
-- Mark `security: - BearerAuth: []` in the YAML output.
+For each path, query, header, cookie and body field, record its name, type, format, whether it is required, its default, and any constraints such as enums, ranges or patterns. Also record the content type.
 
----
+## Step 4 — Document auth, responses and errors
 
-### Step 4 — Check for other middlewares
+**Auth.** Read the auth implementation instead of judging from its name. Identify the actual mechanism, such as a bearer token, API key, cookie session, OAuth2 scopes, basic auth or mTLS. Also note any role or permission requirements, and whether auth is optional. Reuse an existing security scheme if the project has one.
 
-Look for any other middlewares such as:
-- Rate limiting (note it as a comment or description detail)
-- Role checks or permission guards (note any access restrictions)
-- Any other notable middleware that affects request/response behavior
+**Success responses.** Read the handler and the services it depends on to find each 2XX status, content type, headers and body shape. Use return types, serializers and DTOs where they exist. Include any envelope added by middleware. Use tests to confirm shapes and enrich examples. Don't copy secrets, tokens or personal data from tests into examples.
 
----
+**Error responses.** Collect errors from all of these places:
 
-### Step 5 — Understand the response structure
+- explicit non-2XX responses in the handler
+- exceptions thrown by the handler and the code it calls
+- the framework's or project's global error handler, which often decides how an exception maps to a status code and body
+- validation, auth, permission and rate-limit middleware, using the status codes they actually return
+- error cases covered by tests
 
-1. Read the controller file referenced in the route. Look at what `res.status(...).json(...)` calls it makes.
-2. Find the handler file the controller depends on (typically imported from a `*.handler.ts` file). Read it to understand the return type or response shape.
-3. Search for test files related to the controller or handler (e.g., files matching `*.controller.spec.ts`, `*.handler.spec.ts`, `*.controller.test.ts`, `*.handler.test.ts` in the same context). Use response examples from tests to enrich the YAML `schema` definitions.
-4. Note all success HTTP status codes used (200, 201, etc.) and the shape of the JSON response for each.
+Document only the errors this endpoint can actually return. Don't add a standard list of status codes by default.
 
----
-
-### Step 6 — Identify possible errors
-
-1. Look at every `res.status(...).json(...)` call in the controller where the status code is outside 2XX (400, 401, 403, 404, 409, 422, 429, 500, etc.). Record the status code and the error message/shape.
-2. Look through the handler and any domain classes it calls for `throw` statements or custom error classes. Note the error type and what HTTP code it maps to.
-3. If a `validatePayload` middleware is present, a `400` for payload validation failure should always be included.
-4. If auth middleware is present, a `401` for missing or invalid token should always be included.
-
----
-
-### Step 7 — Write the YAML documentation file
+## Step 5 — Write the YAML documentation file
 
 Determine the output path:
 - If the route path starts with `/v2/`, write to `functions/docs/endpoints/functions/v2/<kebab-case-endpoint-name>.yaml`
