@@ -28,10 +28,10 @@ If the user gave no scope, draw the whole platform into the default output. A sl
 ~/.claude/skills/infra-diagram/scripts/tf-graph.sh <terraform-dir> "$SCRATCH/infra-graph"
 ```
 
-The script copies the terraform dir to the work dir, adds a `backend "local" {}` override, runs `terraform init` + `terraform graph`, and writes:
+The script copies the terraform dir and any local modules it references to the work dir, adds a `backend "local" {}` override, runs `terraform init` + `terraform graph`, and writes:
 
 - `edges.txt` — `a.b -> c.d`, one dependency per line. An edge means "a references c", so it reads as **"a depends on c"**. That is often the reverse of how traffic flows.
-- `inventory.txt` — `file:line kind type.name` for every `resource` / `data` block.
+- `inventory.txt` — `file:line kind type.name` for every `resource` / `data` block, including those inside modules. Module resources are named `module.<name>.type.name`, as in `edges.txt`.
 - `types.txt` — the count of each resource type.
 
 Your real `.terraform` and the remote state are never touched. `terraform init` downloads providers on the first run, which can take a minute. Running `terraform graph` straight inside the terraform dir can fail with "Backend initialization required". That is why the script uses a copy.
