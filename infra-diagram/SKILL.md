@@ -70,6 +70,12 @@ This table uses GCP and Cloudflare types. For other providers, apply the same fa
 | `*_iam_member`, `google_project_iam_*`, `google_service_account_iam_member` | **Fold into edge labels.** An invoker grant becomes the "invokes" edge. Never draw IAM bindings as nodes |
 | `google_logging_*`, `google_monitoring_*` | One Observability node in the overview. Nodes only in the `observability` slice |
 | `google_compute_project_metadata_item`, `google_project_iam_audit_config` | Omit from the overview and list in the report |
+| `aws_ecs_service`, `aws_ecs_cluster`, `aws_ecs_task_definition` | Node per service. Cluster and task settings go in its label |
+| `aws_autoscaling_group`, `aws_launch_template`, `aws_iam_instance_profile`, `aws_ssm_parameter` (AMI lookup) | Fold into one container instance node, with ASG sizes in the label |
+| `aws_ecr_lifecycle_policy` | Fold into the label of the repository node |
+| `aws_vpc`, `aws_subnet` | Fold into VPC and subnet tier subgraphs in the overview. Separate nodes in the `network` slice |
+| `aws_internet_gateway` | Node, as the egress path (the equivalent of Cloud NAT). `aws_route_table*` folds into its label |
+| `aws_caller_identity` | Omit and list in the report |
 
 When a type is missing from this table (newly added Terraform), decide its fate, then add a row to the table in this skill.
 
