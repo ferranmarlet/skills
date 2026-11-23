@@ -1,7 +1,7 @@
 ---
 name: pair-code-review
-description: Review a commit, a pull request, or a range of commits step by step with the user, as if pairing. Asks up front which commits to review, whether to explain the purpose of the changes, whether to go commit by commit or review the final state, outside-in or inside-out order, when to review tests, and whether and when to suggest improvements. Then walks through the changed components one at a time looking for bugs, vulnerabilities, missing edge cases, deprecated dependencies, architecture problems, duplication and inconsistencies with the codebase. Use when the user invokes /pair-code-review or asks to pair on a review, walk through a commit or PR together, or review changes step by step.
-argument-hint: "[PR number | commit | base..tip]"
+description: Review a commit, a pull request, a range of commits, or uncommitted changes step by step with the user, as if pairing. Asks up front which commits (or uncommitted changes) to review, whether to explain the purpose of the changes, whether to go commit by commit or review the final state, outside-in or inside-out order, when to review tests, and whether and when to suggest improvements. Then walks through the changed components one at a time looking for bugs, vulnerabilities, missing edge cases, deprecated dependencies, architecture problems, duplication and inconsistencies with the codebase. Use when the user invokes /pair-code-review or asks to pair on a review, walk through a commit or PR together, or review changes step by step.
+argument-hint: "[PR number | commit | base..tip | uncommitted]"
 ---
 
 # Pair code review
@@ -12,12 +12,12 @@ Review a set of changes together with the user, one component at a time, the way
 
 Gather context before asking:
 
-- `git status --short` — if there are uncommitted changes, tell the user they are not part of the review.
+- `git status --short` — note whether there are uncommitted changes (staged, unstaged or untracked). If there are and the user picks commits, tell them the uncommitted changes are not part of the review.
 - The main branch: `git symbolic-ref --short refs/remotes/origin/HEAD`, falling back to `main`, then `master`.
 - The current branch, and `git log --oneline <main>..HEAD` to count the commits that are not in the main branch.
 - If the current branch has an open PR, `gh pr view --json number,title,url 2>/dev/null` finds it.
 
-If the user passed an argument, pre-select it: a number is a PR, `a..b` is a range, anything else is a single commit. Still confirm it with the user.
+If the user passed an argument, pre-select it: a number is a PR, `a..b` is a range, `uncommitted` means the uncommitted changes, anything else is a single commit. Still confirm it with the user.
 
 Ask with `AskUserQuestion` which commits to review. Offer:
 
@@ -25,6 +25,7 @@ Ask with `AskUserQuestion` which commits to review. Offer:
 - **All new commits on this branch** — `<main>..HEAD`, stating how many commits that is. Leave it out when the branch is the main branch or has no new commits.
 - **Pick a range interactively**.
 - **Pull request #N** — only when a PR was passed as an argument or found for the current branch.
+- **Uncommitted changes only** — staged, unstaged and untracked changes in the working tree, compared with `HEAD`. Leave it out when the working tree is clean.
 
 ### Picking a range interactively
 
@@ -33,6 +34,18 @@ Print the last 30 commits as a numbered list (`git log --oneline -n 30`). Ask fo
 ### Pull requests
 
 Use `gh pr view <N> --json title,body,baseRefName,headRefOid,commits,files,url` to get the description, base branch and commits. Run `git fetch origin pull/<N>/head` without checking it out, so the user's working tree is untouched. The range is `$(git merge-base origin/<base> <headRefOid>)..<headRefOid>`.
+
+### Uncommitted changes
+
+The base is `HEAD` (or the empty tree if the repository has no commits yet) and the tip is the working tree. There are no commits to list, so treat the changes as a single unit:
+
+- List changed tracked files with `git diff -M --name-status HEAD`, and untracked files with `git ls-files --others --exclude-standard`. Do not stage anything or touch the index.
+- Read diffs with `git diff HEAD -- <path>` and read untracked files in full, since they are entirely new.
+- Read the reviewed state from the working tree instead of `git show <to>:<path>`.
+- Skip the Granularity question, Step 6 and the later-commit checks in Step 7, which only apply to commits.
+- Suggestions are made against the working tree and can be applied directly.
+
+Tell the user how many files the review covers, and how many of them are untracked.
 
 ### Resolving the range
 
@@ -45,7 +58,7 @@ Ask these questions in this order with `AskUserQuestion`. They fit in two calls:
 1. **Goal**
    - *Quality only* — check and improve the code.
    - *Quality and purpose* — also explain what the changes are for.
-2. **Granularity** — skip this question and use the final state when there is only one commit.
+2. **Granularity** — skip this question and use the final state when there is only one commit or when reviewing uncommitted changes.
    - *Final state* — review the project as it is at the tip commit.
    - *Commit by commit* — loop from the oldest commit to the newest.
 3. **Order**
@@ -98,7 +111,7 @@ In the commit-by-commit review, do this at the start of every commit and relate 
 
 Work through the planned order one component at a time. For each component:
 
-1. Read the diff (`git diff <from>..<to> -- <path>`) and enough of the file at the reviewed state (`git show <to>:<path>`) to understand the surrounding code. Do not read files from the working tree, because they may differ from the reviewed commit.
+1. Read the diff (`git diff <from>..<to> -- <path>`) and enough of the file at the reviewed state (`git show <to>:<path>`) to understand the surrounding code. Do not read files from the working tree, because they may differ from the reviewed commit — except when reviewing uncommitted changes, where the working tree is the reviewed state.
 2. Read the code it calls and the code that calls it, even when unchanged, to judge the change in context.
 3. Look for:
    - **Bugs:** wrong logic, off-by-one errors, nil or null handling, wrong return values, race conditions, transactions that are missing or too broad, errors that are swallowed.
@@ -152,7 +165,7 @@ If the user chose to get suggestions at the end, number all the suggestions and 
 
 Finish with a short summary:
 
-- the commits and number of files reviewed
+- the commits (or "uncommitted changes") and number of files reviewed
 - the purpose of the changes in one sentence, if the user asked for it
 - the findings grouped by severity, with `path:line` for each
 - untested behaviour
