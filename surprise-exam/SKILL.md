@@ -13,6 +13,8 @@ The scores live in `~/.claude/surprise-exam/scores.json`, keyed by user and then
 - User: `git config user.email`, falling back to the git user name and then the OS user.
 - Project: the `origin` remote URL, normalized so SSH and HTTPS clones match, falling back to the repository root path.
 
+A `UserPromptSubmit` hook in `~/.claude/settings.json` runs `scripts/daily_offer.py`, which asks Claude to offer this exam once per day per user and project, after the first request of the day. The day's offer is stored in `~/.claude/surprise-exam/offers.json`. To turn it off for a repository, add a `.no-surprise-exam` file at its root; to turn it off for a session, set `SURPRISE_EXAM_DISABLED=1`.
+
 If the argument is `history`, run `python3 <skill-dir>/scripts/scores.py history`, show the summary and the recent questions as a short table, and stop.
 
 ## Step 1 — Get to know the project
