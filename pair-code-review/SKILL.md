@@ -1,6 +1,6 @@
 ---
 name: pair-code-review
-description: Review a commit, a pull request, a range of commits, or uncommitted changes step by step with the user, as if pairing. Asks up front which commits (or uncommitted changes) to review, whether to explain the purpose of the changes, whether to go commit by commit or review the final state, outside-in or inside-out order, when to review tests, and whether and when to suggest improvements. Then walks through the changed components one at a time looking for bugs, vulnerabilities, missing edge cases, deprecated dependencies, architecture problems, duplication and inconsistencies with the codebase. Use when the user invokes /pair-code-review or asks to pair on a review, walk through a commit or PR together, or review changes step by step.
+description: Review a commit, a pull request, a range of commits, or uncommitted changes either step by step with the user, as if pairing, or automatically, finding and fixing problems without further input and then letting the user keep or roll back each fix. Asks up front whether the user wants to take part and which commits (or uncommitted changes) to review. When pairing, also asks whether to explain the purpose of the changes, whether to go commit by commit or review the final state, outside-in or inside-out order, when to review tests, and whether and when to suggest improvements. Goes through the changed components one at a time looking for bugs, vulnerabilities, missing edge cases, dead code, deprecated dependencies, architecture problems, duplication and inconsistencies with the codebase. Use when the user invokes /pair-code-review or asks to pair on a review, walk through a commit or PR together, review changes step by step, or review and fix changes automatically.
 argument-hint: "[PR number | commit | base..tip | uncommitted]"
 ---
 
@@ -8,7 +8,9 @@ argument-hint: "[PR number | commit | base..tip | uncommitted]"
 
 Review a set of changes together with the user, one component at a time, the way two people review code side by side. Explain what you see, point out problems, and pause so the user can ask questions or steer before moving on.
 
-## Step 1 — Choose the commits to review
+The user can also choose not to take part. In that case, run the review on your own, fix what you find, and ask them to confirm the result at the end.
+
+## Step 1 — Choose the mode and the commits to review
 
 Gather context before asking:
 
@@ -19,7 +21,14 @@ Gather context before asking:
 
 If the user passed an argument, pre-select it: a number is a PR, `a..b` is a range, `uncommitted` means the uncommitted changes, anything else is a single commit. Still confirm it with the user.
 
-Ask with `AskUserQuestion` which commits to review. Offer:
+Ask both questions below in a single `AskUserQuestion` call, so that automatic mode needs no further input once it starts.
+
+First, ask whether the user wants to take part in the review:
+
+- **Take part** — review together, one component at a time, following Steps 2 to 8.
+- **Run automatically** — find and fix problems without asking for input, then confirm the changes at the end. Once the range is resolved, follow [Automatic mode](#automatic-mode) instead of Steps 2 to 8.
+
+Second, ask which commits to review. Offer:
 
 - **Last commit only** — `HEAD`.
 - **All new commits on this branch** — `<main>..HEAD`, stating how many commits that is. Leave it out when the branch is the main branch or has no new commits.
@@ -172,3 +181,71 @@ Finish with a short summary:
 - checks that could not be run, such as dependency audits that need network access
 - the suggestions, when the user chose to get them at the end
 - an overall verdict: ready to merge, merge after fixing the Important and Critical findings, or needs rework
+
+## Automatic mode
+
+Use this section only when the user chose **Run automatically** in Step 1. Do not ask anything or pause between the end of Step 1 and the confirmation at the end. When something is unclear, take the safest reasonable option and mention it in the final summary.
+
+### Setup
+
+Use these settings instead of asking the questions in Step 2: quality only, final state, outside-in, tests with each module. Say in one line that the automatic review is starting and what it covers.
+
+**Choose where to apply the fixes:**
+
+- If `HEAD` is the tip commit, or the review covers uncommitted changes, work in the current working tree. The user's existing uncommitted changes stay as they are: never stash, reset, stage or commit them.
+- Otherwise, such as for a PR that is not checked out, leave the current checkout alone. Create a worktree at the tip with `git worktree add -b review-fixes/<short-tip> <temporary directory> <tip>` and work there.
+
+**Prepare the rollback:** create a temporary directory outside the repository (`<fixes>` below) and snapshot the files before the first edit. Run this from the root of the tree being edited. It uses a copy of the index, so the user's staging area is untouched:
+
+```bash
+cp "$(git rev-parse --git-path index)" <fixes>/index 2>/dev/null
+GIT_INDEX_FILE=<fixes>/index git add -A && GIT_INDEX_FILE=<fixes>/index git write-tree
+```
+
+It prints a tree hash. Keep it as the first snapshot.
+
+**Get a baseline:** run the project's tests, linter and type checker, whichever exist, so failures that were already there are not blamed on the fixes. Then take another snapshot, so files these tools generate are not recorded as part of a fix.
+
+### Review and fix
+
+Map the changes as in Step 3, printing the planned order without waiting for a reply. Then review each component as in Step 5, with these differences:
+
+- Read files from the tree being edited, so that earlier fixes are taken into account.
+- Fix each finding right after reporting it, instead of suggesting a fix and pausing.
+- Look for dead code explicitly: unused functions, variables, imports, parameters and files, unreachable branches, and commented-out code. Before removing anything, search the whole repository for references, including dynamic ones such as reflection, configuration, templates and public exports.
+
+Keep each fix minimal, follow the codebase's conventions, and stay within the reviewed changes and the code they directly affect. Add a test for each bug fixed and for the missing tests found, when the project has a test suite.
+
+Do not fix a finding, but list it as **needs a decision**, when:
+
+- the intended behaviour is ambiguous or it is a product decision
+- the fix would break a public interface, change a migration that may already have run, or upgrade a dependency to a new major version
+- it needs a large redesign
+- it needs action outside the code, such as rotating a leaked secret
+- it is a problem that was already there, unrelated to the reviewed changes
+
+After each fix:
+
+1. Run the relevant tests. If the fix causes a failure that you cannot resolve, undo it and list the finding as needing a decision.
+2. Take a new snapshot and save the fix as a numbered patch: `git diff --binary <previous-snapshot> <new-snapshot> > <fixes>/<n>.patch`. One patch holds one fix and its tests, so that each can be rolled back separately.
+
+Once every component is reviewed, run the full checks again and compare them with the baseline. Record any extra correction as a numbered fix too. Never commit, push, or comment on the PR in this mode.
+
+### Confirm the changes
+
+Present a summary:
+
+- **Changes made:** a numbered list matching the patch numbers, ordered by severity. One line each, with the severity, `path:line`, what was wrong and how it was fixed. Note any fix that depends on another one.
+- **Needs a decision:** the findings left unfixed, and why.
+- **Checks:** the results of the tests, linter and type checker compared with the baseline, and anything that could not be run.
+- **Location:** the branch and worktree path, when the fixes are not in the current checkout.
+
+If nothing was changed, say so and finish without asking for confirmation. Otherwise, ask with `AskUserQuestion`:
+
+- **Keep all the changes**
+- **Roll back some** — ask for the numbers from the list, unless the user already gave them through "Other".
+- **Roll back everything**
+
+To roll back, go from the highest number to the lowest and run `git apply -R <fixes>/<n>.patch` from the root of the tree. If a kept fix depends on one being rolled back, tell the user before going ahead. If a patch does not apply because a later fix touched the same lines, undo that fix by editing the files by hand, preserving the later fixes. Never roll back with `git checkout`, `git restore`, `git reset` or `git stash`, because they could discard the user's own changes.
+
+After a partial rollback, run the checks again, show the updated list with the original numbers, and ask for confirmation again. Once the user confirms, leave the changes uncommitted, unless they ask for a commit, and delete the temporary patches. If everything was rolled back and a worktree was created, remove that worktree and its branch.
