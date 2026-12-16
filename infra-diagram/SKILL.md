@@ -76,6 +76,19 @@ This table uses GCP and Cloudflare types. For other providers, apply the same fa
 | `aws_vpc`, `aws_subnet` | Fold into VPC and subnet tier subgraphs in the overview. Separate nodes in the `network` slice |
 | `aws_internet_gateway` | Node, as the egress path (the equivalent of Cloud NAT). `aws_route_table*` folds into its label |
 | `aws_caller_identity` | Omit and list in the report |
+| `aws_partition`, `aws_availability_zones` | Omit and list in the report |
+| `aws_ecs_cluster_capacity_providers` | Fold into the ECS service or task label |
+| `aws_ecs_task_definition` without an `aws_ecs_service` (one-off task) | Subgraph for the task, with a node per container when they depend on each other |
+| `aws_ecr_repository` | Node |
+| `aws_scheduler_schedule`, `aws_scheduler_schedule_group` | One EventBridge Scheduler node with the schedule in its label |
+| `aws_s3_bucket` | Node, one for all the buckets that share a `for_each`. `aws_s3_bucket_*` settings fold into its label |
+| `aws_db_instance`, `aws_db_subnet_group`, `random_password` | One RDS node |
+| `aws_secretsmanager_secret`, `aws_secretsmanager_secret_version` | One Secrets Manager node |
+| `aws_cloudwatch_log_group` | One CloudWatch Logs node |
+| `aws_vpc_endpoint` | Node on the path to the service it reaches |
+| `aws_security_group`, `aws_vpc_security_group_*_rule` | Fold into subnet labels and edges in the overview. Separate nodes in the `network` slice |
+| `aws_instance` + `aws_iam_role_policy_attachment` (SSM) | Bastion node + operator actor |
+| `aws_iam_role`, `aws_iam_role_policy*`, `aws_iam_policy_document` | Fold into edge labels |
 
 When a type is missing from this table (newly added Terraform), decide its fate, then add a row to the table in this skill.
 
